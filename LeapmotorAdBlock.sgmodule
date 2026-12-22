@@ -1,0 +1,29 @@
+#!name=零跑去广告
+#!desc=移除零跑 App 的开屏、弹窗、悬浮窗、首页轮播和信息流商城广告，并阻止社区/营销推送注册。不解密车控域名。\n需要开启 MITM 与重写，并搭配「HTTPDNS拦截器」使用。
+#!category=Enhancement
+#!arguments=block_push:^https
+#!arguments-desc=block_push：阻止社区/营销推送注册，默认开启，填 "#" 关闭。\n社区互动、订单、服务等由同一后台下发的通知也会一并停止。
+
+[Map Local]
+# Splash screen
+^https:\/\/apptec\.leapmotor\.cn\/appNewInterface\/getAppStartPageInfo(?:\?|$) data-type=text data="{"message":"执行成功!","data":[],"errorCode":"0"}" header="Content-Type: application/json;charset=UTF-8"
+# Launch popup
+^https:\/\/apptec\.leapmotor\.cn\/appNewInterface\/getAppPopupInfo(?:\?|$) data-type=text data="{"message":"执行成功!","data":[],"errorCode":"0"}" header="Content-Type: application/json;charset=UTF-8"
+# Floating window
+^https:\/\/apptec\.leapmotor\.cn\/app-community\/appColumnFloatWindow\/getWindowList(?:\?|$) data-type=text data="{"code":200,"success":true,"msg":"操作成功","data":[]}" header="Content-Type: application/json;charset=UTF-8"
+# Activity popup: 589 is the server's own "no activity" code
+^https:\/\/apptec\.leapmotor\.cn\/app-community\/custom_activity_control\/query(?:\?|$) data-type=text data="{"code":589,"success":false,"msg":"该时间范围无调用频次控制记录","data":null}" header="Content-Type: application/json;charset=UTF-8"
+# Home carousel: this endpoint also serves non-ad resources under other codes
+^https:\/\/apptec\.leapmotor\.cn\/app-community\/resourceConfig\/getListByCodes\?(?:.*&)?codes=APP-011(?:&|$) data-type=text data="{"code":200,"success":true,"msg":"操作成功","data":{"APP-011":[]}}" header="Content-Type: application/json;charset=UTF-8"
+# Service tab popup
+^https:\/\/store-center\.leapmotor\.cn\/leap-store\/maintenance\/operationPopup(?:\?|$) data-type=text data="{"message":"执行成功!","data":[],"errorCode":"0"}" header="Content-Type: application/json;charset=UTF-8"
+# Community push registration: the vehicle SDK registers through its own host
+{{{block_push}}}:\/\/apptec\.leapmotor\.cn\/app-community\/appuseroperate\/updateregistrationid(?:\?|$) data-type=text data="{"code":200,"success":true,"msg":"操作成功","data":null}" header="Content-Type: application/json;charset=UTF-8"
+
+[Body Rewrite]
+# Mall cards in feeds: recommendType 2 also covers owner guides, so the link decides
+http-response-jq ^https:\/\/apptec\.leapmotor\.cn\/app-community\/(?:appZeroTab\/getRecommend|personalized\/recommend(?:-featured)?)(?:\?|$) 'def clean: if type == "array" then map(select((.recommendType? == 2 and (tostring | contains("bbcmall.leapmotor.com"))) | not)) else . end; if (.data | type) == "object" then .data |= ((if has("rows") then .rows |= clean else . end) | (if has("recommendList") then .recommendList |= clean else . end)) else . end'
+
+[MITM]
+# Exact hosts only: vehicle hosts use mutual TLS and break when decrypted
+hostname = %APPEND% apptec.leapmotor.cn, store-center.leapmotor.cn
